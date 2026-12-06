@@ -138,7 +138,7 @@ void ConfigMenu::audioMenu() {
                  bruceConfig.soundEnabled = !bruceConfig.soundEnabled;
                  bruceConfig.saveFile();
              }                                                                            },
-            {String("System sounds: ") + (bruceConfig.systemSoundsEnabled ? "ON" : "OFF"),
+            {String("System Sounds: ") + (bruceConfig.systemSoundsEnabled ? "ON" : "OFF"),
                                                                 [this]() {
                  // Toggle buzzer feedback for menu navigation, boot/shutdown jingle, scan "found" blips, etc.
                  bruceConfig.systemSoundsEnabled = !bruceConfig.systemSoundsEnabled;
@@ -248,7 +248,7 @@ void ConfigMenu::advancedMenu() {
 void ConfigMenu::powerMenu() {
     while (true) {
         std::vector<Option> localOptions = {
-            {"Deep Sleep", goToDeepSleep          },
+            {"Deep Sleep", []() { soundSystemShutdown(); goToDeepSleep(); }},
             {"Sleep",      setSleepMode           },
             {"Restart",    []() { ESP.restart(); }},
             {"Power Off",
