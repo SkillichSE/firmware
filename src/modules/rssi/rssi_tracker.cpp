@@ -263,9 +263,10 @@ bool bleWasUp() {
 }
 
 void rssiTrackBle(const String &name, const String &address) {
+    bool reuse = pBLEScan != nullptr;
     bool wasUp = bleWasUp();
 
-    if (!ble_scan_setup() || pBLEScan == nullptr) {
+    if (!reuse && (!ble_scan_setup() || pBLEScan == nullptr)) {
         displayError("Failed to init BLE scan", true);
         return;
     }
@@ -279,7 +280,7 @@ void rssiTrackBle(const String &name, const String &address) {
 
     if (!pBLEScan->start(0, false, true)) {
         displayError("BLE scan start failed", true);
-        if (!wasUp) stopBLEStack();
+        if (!reuse && !wasUp) stopBLEStack();
         return;
     }
 
@@ -290,7 +291,7 @@ void rssiTrackBle(const String &name, const String &address) {
         pBLEScan->stop();
         pBLEScan->clearResults();
     }
-    if (!wasUp) stopBLEStack();
+    if (!reuse && !wasUp) stopBLEStack();
 }
 
 #if !defined(LITE_VERSION)

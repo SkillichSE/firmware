@@ -85,6 +85,24 @@ void ble_info(const String &name, const String &address, const String &signal) {
     }
 }
 
+static String bleVendorLabel(const std::string &manufacturerData) {
+    if (manufacturerData.size() < 2) return "";
+    uint16_t id = (uint8_t)manufacturerData[0] | ((uint16_t)(uint8_t)manufacturerData[1] << 8);
+    switch (id) {
+        case 0x004C: return "Apple";
+        case 0x0006: return "Microsoft";
+        case 0x0075: return "Samsung";
+        case 0x00E0: return "Google";
+        case 0x0087: return "Garmin";
+        case 0x012D: return "Sony";
+        case 0x009E: return "Bose";
+        case 0x0171: return "Amazon";
+        case 0x027D: return "Huawei";
+        case 0x0059: return "Nordic";
+        default: return "";
+    }
+}
+
 class AdvertisedDeviceCallbacks : public NimBLEScanCallbacks {};
 
 static AdvertisedDeviceCallbacks g_scanCallbacks;
@@ -217,15 +235,22 @@ void ble_scan() {
             bt_address = advertisedDevice->getAddress().toString().c_str();
             bt_signal = String(advertisedDevice->getRSSI());
 
-            if (bt_name.isEmpty()) bt_name = "<no name>";
-            else bt_title = bt_name;
+            if (bt_name.isEmpty()) {
+                String vendor = bleVendorLabel(advertisedDevice->getManufacturerData());
+                if (vendor.isEmpty()) {
+                    bt_name = "<no name>";
+                } else {
+                    bt_name = vendor;
+                    bt_title = vendor + " " + bt_address.substring(bt_address.length() - 5);
+                }
+            } else bt_title = bt_name;
             if (bt_title.isEmpty()) bt_title = bt_address;
 
             if (options.size() < MAX_DISPLAY_DEVICES) {
                 options.emplace_back(bt_title.c_str(), [=]() {
                     std::vector<Option> deviceOptions = {
-                        {"Info", [=]() { ble_info(bt_name, bt_address, bt_signal); }},
                         {"Track signal", [=]() { rssiTrackBle(bt_name, bt_address); }},
+                        {"Info", [=]() { ble_info(bt_name, bt_address, bt_signal); }},
                     };
                     loopOptions(deviceOptions, MENU_TYPE_SUBMENU, bt_title.c_str());
                 });
@@ -242,14 +267,6 @@ void ble_scan() {
 
     if (pBLEScan) { pBLEScan->stop(); }
 
-    if (!bleWasActiveBefore) {
-#if !defined(LITE_VERSION)
-        if (!BLEStateManager::isBLEActive()) { stopBLEStack(); }
-#else
-        stopBLEStack();
-#endif
-    }
-
     if (!options.empty()) {
         addOptionToMainMenu();
         loopOptions(options);
@@ -257,6 +274,14 @@ void ble_scan() {
     } else {
         displayError("No devices found");
         delay(1000);
+    }
+
+    if (!bleWasActiveBefore) {
+#if !defined(LITE_VERSION)
+        if (!BLEStateManager::isBLEActive()) { stopBLEStack(); }
+#else
+        stopBLEStack();
+#endif
     }
 }
 
