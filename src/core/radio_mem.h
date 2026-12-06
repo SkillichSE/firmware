@@ -53,7 +53,7 @@ bool bleReleaseIdleScanStack() __attribute__((weak));
 
 static inline bool radioHasMemForWifi() {
     if (radioLargestDmaBlock() >= RADIO_WIFI_MIN_DMA_BLOCK) return true;
-    // A finished BLE scan keeps its stack up for reuse: give that back first
+    // Release the idle BLE scan stack first
     if (bleReleaseIdleScanStack && bleReleaseIdleScanStack() &&
         radioLargestDmaBlock() >= RADIO_WIFI_MIN_DMA_BLOCK)
         return true;
@@ -67,7 +67,7 @@ static inline bool radioHasMemForBle() {
     // return true; // uncomment to disable it
     if (radioLargestDmaBlock() >= RADIO_BLE_MIN_DMA_BLOCK) return true;
 
-    // A finished BLE scan keeps its stack up for reuse: give that back first
+    // Release the idle BLE scan stack first
     if (bleReleaseIdleScanStack && bleReleaseIdleScanStack() &&
         radioLargestDmaBlock() >= RADIO_BLE_MIN_DMA_BLOCK)
         return true;

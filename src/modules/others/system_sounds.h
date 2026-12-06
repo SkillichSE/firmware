@@ -2,41 +2,32 @@
 #define __BRUCE_SYSTEM_SOUNDS_H__
 
 /*
- * Short, chirpy "Flipper Zero"-style buzzer feedback for UI/system events.
- *
- * These are intentionally tiny and (mostly) non-blocking: they are meant to
- * run inline with menu navigation, scanning loops, etc. without adding any
- * noticeable delay.
- *
- * All of them are gated by bruceConfig.systemSoundsEnabled (the new
- * "System sounds" toggle in Config > Audio Config), on top of the existing
- * master bruceConfig.soundEnabled switch that _tone() already honors.
+ * Short buzzer feedback for UI/system events.
+ * Enabled by systemSoundsEnabled (Config > Audio) and the main soundEnabled switch.
  */
 
-// Menu cursor moved (Up/Down/Prev/Next) - tiny neutral "tick"
+// Menu cursor moved
 void soundSystemNavigate();
 
-// An item was selected/confirmed (SEL button)
+// Item selected (SEL)
 void soundSystemConfirm();
 
-// Leaving a menu / going back (ESC button)
+// Going back (ESC)
 void soundSystemBack();
 
-// Generic "can't do that" / invalid action feedback
+// Invalid action
 void soundSystemError();
 
-// Short positive jingle: attack/scan finished, file saved, action succeeded
+// Action succeeded
 void soundSystemSuccess();
 
-// Device power-on jingle, played at boot when no custom boot sound/file is set
+// Power-on jingle, played when no custom boot sound is set
 void soundSystemBoot();
 
-// Device power-off jingle - mirror of soundSystemBoot(), played right before the
-// device actually powers down / restarts / deep-sleeps
+// Power-off jingle, played before power off / deep sleep
 void soundSystemShutdown();
 
-// A WiFi AP / BLE device / RF signal / tag was found or is being tracked
-// (used by the RSSI tracker and by scan "hit" events)
+// Something was found
 void soundSystemFound();
 
 #endif

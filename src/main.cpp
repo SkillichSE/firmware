@@ -172,7 +172,7 @@ volatile int tftHeight = TFT_WIDTH;
 #include "core/wifi/wifi_common.h"
 #include "modules/bjs_interpreter/interpreter.h" // for JavaScript interpreter
 #include "modules/others/audio.h"                // for playAudioFile
-#include "modules/others/system_sounds.h"        // for soundSystemBoot
+#include "modules/others/system_sounds.h"
 #include "modules/rf/rf_utils.h"                 // for initCC1101once
 #include <Wire.h>
 
@@ -441,7 +441,7 @@ void startup_sound() {
     } else if (LittleFS.exists("/boot.wav")) {
         playAudioFile(&LittleFS, "/boot.wav");
     } else {
-        // No custom boot file/theme sound configured: play the default power-on jingle instead.
+        // No custom boot sound set: play the default jingle
         soundSystemBoot();
     }
 #else

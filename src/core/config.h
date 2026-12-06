@@ -54,10 +54,7 @@ public:
     bool clock24hr = true;
     int soundEnabled = 1;
     int soundVolume = 100;
-    // Separate on/off switch for UI/system buzzer feedback (menu navigation, boot
-    // jingle, scan "found" blips, etc). Independent from soundEnabled so people who
-    // want audio playback (RTTTL/WAV/boot file) but no constant buzzer chatter can
-    // turn just this off, and vice-versa.
+    // UI/system buzzer feedback (menu, boot/shutdown jingles), separate from soundEnabled
     int systemSoundsEnabled = 0;
     int wifiAtStartup = 0;
     int instantBoot = 0;

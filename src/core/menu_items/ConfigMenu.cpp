@@ -140,7 +140,7 @@ void ConfigMenu::audioMenu() {
              }                                                                            },
             {String("Sys Sounds: ") + (bruceConfig.systemSoundsEnabled ? "ON" : "OFF"),
                                                                 [this]() {
-                 // Toggle buzzer feedback for menu navigation, boot/shutdown jingle, scan "found" blips, etc.
+                 // Toggle system sounds setting
                  bruceConfig.systemSoundsEnabled = !bruceConfig.systemSoundsEnabled;
                  bruceConfig.saveFile();
              }                                                                            },

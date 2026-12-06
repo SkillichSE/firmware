@@ -5,12 +5,11 @@
 namespace {
 
 inline bool systemSoundsOn() {
-    // bruceConfig.soundEnabled (the master switch) is already checked inside _tone(),
-    // this just adds the dedicated "System sounds" toggle on top of it.
+    // soundEnabled is already checked inside _tone()
     return bruceConfig.systemSoundsEnabled != 0;
 }
 
-// Small helper so every event below just lists (frequency, duration) pairs.
+// (frequency in Hz, duration in ms)
 struct Note {
     unsigned int freqHz;
     unsigned long ms;
@@ -24,7 +23,7 @@ void playNotes(const Note *notes, size_t count, PlaybackMode mode = PLAYBACK_ASY
 
 void soundSystemNavigate() {
     if (!systemSoundsOn()) return;
-    // Tiny neutral tick, kept async + short so fast scrolling never feels laggy.
+    // Short async tick so fast scrolling does not lag
     _tone(1800, 6, PLAYBACK_ASYNC);
 }
 
@@ -53,7 +52,7 @@ void soundSystemError() {
         {0,   30},
         {220, 60}
     };
-    // Rare event (not inside a hot loop) - block so the double-buzz always plays in full.
+    // Blocking so both buzzes play
     playNotes(notes, 3, PLAYBACK_BLOCKING);
 }
 
@@ -74,21 +73,18 @@ void soundSystemBoot() {
         {784, 50}, // G5
         {1047, 80} // C6
     };
-    // Boot jingle plays once and doesn't need to be ultra-snappy, blocking is fine here.
     playNotes(notes, 3, PLAYBACK_BLOCKING);
 }
 
 void soundSystemShutdown() {
     if (!systemSoundsOn()) return;
-    // Mirror of soundSystemBoot(), same notes played in reverse and a touch slower/softer
-    // so it reads as "powering down" rather than just the boot jingle backwards.
+    // Boot jingle reversed
     static const Note notes[] = {
         {1047, 60}, // C6
         {784,  60}, // G5
         {523,  120} // C5
     };
-    // Blocking on purpose: the device is about to cut power/sleep, so this must finish
-    // playing before whatever comes next (powerOff()/deep sleep) actually happens.
+    // Blocking: must finish before power off / sleep
     playNotes(notes, 3, PLAYBACK_BLOCKING);
 }
 

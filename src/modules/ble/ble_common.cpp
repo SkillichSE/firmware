@@ -79,7 +79,7 @@ void ble_info(const String &name, const String &address, const String &signal) {
     );
 
     delay(300);
-    // Back to the device menu (not all the way out), so the next device can be picked right away
+    // Wait for SEL/ESC to go back
     while (!check(SelPress) && !check(EscPress)) { yield(); }
 }
 
@@ -92,7 +92,7 @@ static void bleHintLabel(const std::string &md, char *out, size_t outLen) {
 
     const char *label = nullptr;
     switch (id) {
-        case 0x004C: { // Apple: the first payload byte tells which Continuity message it is
+        case 0x004C: { // Apple: first payload byte is the Continuity message type
             label = "Apple";
             if (md.size() >= 3) {
                 switch ((uint8_t)md[2]) {
@@ -174,7 +174,7 @@ public:
             }
         }
         if (!e) {
-            if (list->size() >= maxItems) return; // capacity was reserved up front: no realloc here
+            if (list->size() >= maxItems) return; // capacity is reserved up front
             list->emplace_back(a);
             e = &list->back();
             count = (uint16_t)list->size();
@@ -269,9 +269,7 @@ bool ble_scan_setup() {
 
     RAM_LOG("ble-scan pre-init");
 
-    // The contiguous-DMA guard is only about bringing the controller up. When the stack is already
-    // running (kept alive by the previous scan) its memory is allocated, so the guard would fail
-    // for no reason: that was the "Low RAM" on the second scan.
+    // Skip the DMA check when the stack is already up (kept from the previous scan)
     if (!is_ble_inited && !radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         returnToMenu = true;
@@ -310,8 +308,7 @@ bool ble_scan_setup() {
     return true;
 }
 
-// Action menu for one scanned device. Uses the regular list menu (every row visible at once) instead of
-// the single-item submenu carousel, so "Track signal" and "Info" are both on screen from the start.
+// Action menu for a scanned device (regular list, so both actions are visible)
 static void bleDeviceMenu(const BleSeen &d) {
     String title = bleSeenTitle(d);
     String addr = d.addr.toString().c_str();
@@ -320,7 +317,7 @@ static void bleDeviceMenu(const BleSeen &d) {
 
     std::vector<Option> deviceOptions;
     deviceOptions.reserve(3);
-    // Greyed-out header row: tells which device this menu is for and its current signal
+    // Greyed-out header row with device name and signal
     deviceOptions.emplace_back(title + "  " + rssi + "dBm", []() {}, false, nullptr, nullptr, false, false);
     deviceOptions.emplace_back("Track signal", [name, addr]() { rssiTrackBle(name, addr); });
     deviceOptions.emplace_back("Info", [name, addr, rssi]() { ble_info(name, addr, rssi); });
@@ -337,7 +334,7 @@ void ble_scan() {
         bleWasActiveBefore || BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0;
 #endif
 
-    // Failure paths tear the stack down. A normal exit keeps it up for the next scan (see below).
+    // Stop the stack on failure; on a normal exit it stays up for the next scan
     auto releaseStack = [&]() {
         if (bleWasActiveBefore) return;
 #if !defined(LITE_VERSION)
@@ -346,26 +343,24 @@ void ble_scan() {
         stopBLEStack(true);
 #endif
     };
-    // Normal exit: keep the BLE stack alive so scanning again doesn't need a fresh allocation.
-    // radioHasMemForBle()/radioHasMemForWifi() reclaim it through bleReleaseIdleScanStack() when
-    // another feature needs the RAM, and WiFi bring-up already calls stopBLEStack().
+    // Keep the stack up after a normal exit; bleReleaseIdleScanStack() frees it when RAM is needed
     auto keepStack = [&]() {
         if (bleWasActiveBefore) return;
         g_scanHoldsStack = is_ble_inited;
     };
 
-    // ble_scan_setup() already reports its own error (low RAM / no scan object)
+    // the error is already shown by ble_scan_setup()
     if (!ble_scan_setup() || pBLEScan == nullptr) {
         releaseStack();
         return;
     }
 
-    // Allocate the result list only now, after the BLE controller got its memory
+    // Allocate the list after the controller is up
     std::vector<BleSeen> seen;
     seen.reserve(MAX_DISPLAY_DEVICES);
     g_collector.begin(&seen, MAX_DISPLAY_DEVICES);
 
-    pBLEScan->setScanCallbacks(&g_collector, true); // true: also deliver scan responses (names live there)
+    pBLEScan->setScanCallbacks(&g_collector, true); // true: also get scan responses (device names)
     pBLEScan->setActiveScan(true);
     pBLEScan->setInterval(SCAN_INT);
     pBLEScan->setWindow(SCAN_WINDOW);
@@ -383,7 +378,7 @@ void ble_scan() {
     uint32_t lastShown = 0;
     uint16_t shownCount = 0xFFFF;
     while (pBLEScan->isScanning() && millis() - startMs < (uint32_t)scanTime * 1000 + 1500) {
-        if (check(EscPress)) break; // keep whatever was found so far
+        if (check(EscPress)) break; // keep what was found
         if (millis() - lastShown > 250 && g_collector.count != shownCount) {
             shownCount = g_collector.count;
             lastShown = millis();
@@ -392,8 +387,7 @@ void ble_scan() {
         delay(30);
     }
     pBLEScan->stop();
-    // NimBLE flushes devices still waiting for a scan response to onResult when the scan ends, so keep
-    // collecting briefly; this also lets any callback that is mid-flight finish before we read the list.
+    // Let pending scan responses and in-flight callbacks finish
     delay(150);
     g_collector.end();
     delay(30);
@@ -406,7 +400,7 @@ void ble_scan() {
         return;
     }
 
-    // Strongest first: the closest devices are usually the ones you want to track
+    // Strongest signal first
     std::sort(seen.begin(), seen.end(), [](const BleSeen &a, const BleSeen &b) { return a.rssi > b.rssi; });
 
     std::vector<Option> list;
@@ -417,7 +411,7 @@ void ble_scan() {
     if (seen.size() >= MAX_DISPLAY_DEVICES) list.emplace_back("... list is full", []() {});
     list.emplace_back("Main Menu", backToMenu);
 
-    // Stay in the device list after Track / Info so another device can be picked without rescanning
+    // Stay in the list after Track / Info
     returnToMenu = false;
     int selected = 0;
     while (true) {
@@ -426,7 +420,7 @@ void ble_scan() {
         selected = r;
     }
 
-    // Free everything before the stack goes down so the heap ends up as it was before the scan
+    // Free the lists before stopping the stack
     std::vector<Option>().swap(list);
     std::vector<BleSeen>().swap(seen);
     keepStack();
