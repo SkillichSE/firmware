@@ -58,7 +58,7 @@ public:
     // jingle, scan "found" blips, etc). Independent from soundEnabled so people who
     // want audio playback (RTTTL/WAV/boot file) but no constant buzzer chatter can
     // turn just this off, and vice-versa.
-    int systemSoundsEnabled = 1;
+    int systemSoundsEnabled = 0;
     int wifiAtStartup = 0;
     int instantBoot = 0;
     String keyboardLang = "QWERTY"; // "QWERTY" | "AZERTY" | "QWERTZ"
