@@ -207,6 +207,9 @@ class AdvertisedDeviceCallbacks : public NimBLEScanCallbacks {};
 static AdvertisedDeviceCallbacks g_scanCallbacks;
 
 static bool is_ble_inited = false;
+// True while the BLE scan left the stack up on purpose so the next scan can reuse it
+// instead of allocating the controller again (which needs a big contiguous DMA block).
+static bool g_scanHoldsStack = false;
 
 void stopBLEStack(bool clearAll) {
     if (pBLEScan) {
@@ -235,6 +238,7 @@ void stopBLEStack(bool clearAll) {
     oldDeviceConnected = false;
     bleDataTransferEnabled = false;
     is_ble_inited = false;
+    g_scanHoldsStack = false;
     BLEConnected = false;
 #if !defined(LITE_VERSION)
     if (hid_ble) {
@@ -242,6 +246,14 @@ void stopBLEStack(bool clearAll) {
         hid_ble = nullptr;
     }
 #endif
+}
+
+// Frees the stack kept alive by a finished BLE scan. Other radio users call this (via radio_mem.h)
+// when they need the memory back. Returns true if something was released.
+bool bleReleaseIdleScanStack() {
+    if (!g_scanHoldsStack) return false;
+    stopBLEStack(true);
+    return true;
 }
 
 bool ble_scan_setup() {
@@ -257,8 +269,10 @@ bool ble_scan_setup() {
 
     RAM_LOG("ble-scan pre-init");
 
-    // FIX: Always try to init - if already init'd, it's a no-op
-    if (!radioHasMemForBle()) {
+    // The contiguous-DMA guard is only about bringing the controller up. When the stack is already
+    // running (kept alive by the previous scan) its memory is allocated, so the guard would fail
+    // for no reason: that was the "Low RAM" on the second scan.
+    if (!is_ble_inited && !radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         returnToMenu = true;
         return false;
@@ -323,9 +337,7 @@ void ble_scan() {
         bleWasActiveBefore || BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0;
 #endif
 
-    // Give the radio memory back once we're done, but only if the scan itself brought BLE up.
-    // clearAll=true frees the NimBLE objects too: without it the leftovers fragment the heap and the
-    // next scan fails the contiguous-DMA check ("Low RAM").
+    // Failure paths tear the stack down. A normal exit keeps it up for the next scan (see below).
     auto releaseStack = [&]() {
         if (bleWasActiveBefore) return;
 #if !defined(LITE_VERSION)
@@ -333,6 +345,13 @@ void ble_scan() {
 #else
         stopBLEStack(true);
 #endif
+    };
+    // Normal exit: keep the BLE stack alive so scanning again doesn't need a fresh allocation.
+    // radioHasMemForBle()/radioHasMemForWifi() reclaim it through bleReleaseIdleScanStack() when
+    // another feature needs the RAM, and WiFi bring-up already calls stopBLEStack().
+    auto keepStack = [&]() {
+        if (bleWasActiveBefore) return;
+        g_scanHoldsStack = is_ble_inited;
     };
 
     // ble_scan_setup() already reports its own error (low RAM / no scan object)
@@ -383,7 +402,7 @@ void ble_scan() {
     if (seen.empty()) {
         displayError("No devices found");
         delay(1000);
-        releaseStack();
+        keepStack();
         return;
     }
 
@@ -410,7 +429,7 @@ void ble_scan() {
     // Free everything before the stack goes down so the heap ends up as it was before the scan
     std::vector<Option>().swap(list);
     std::vector<BleSeen>().swap(seen);
-    releaseStack();
+    keepStack();
 }
 
 bool initBLEServer() {
