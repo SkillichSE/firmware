@@ -373,6 +373,7 @@ void checkReboot() {
                     bannerY,
                     1
                 );
+                soundSystemConfirm(); // countdown tick
             }
         }
 
