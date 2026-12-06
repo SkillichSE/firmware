@@ -1,4 +1,5 @@
 #include "ble_common.h"
+#include <algorithm>
 #include "core/mykeyboard.h"
 #include "core/radio_mem.h"
 #include "core/ram_profile.h"
@@ -74,33 +75,131 @@ void ble_info(const String &name, const String &address, const String &signal) {
     tft.drawString("Adresse: " + address, BORDER_PAD_X, row1Y + rowStep);
     tft.drawString("Signal: " + String(signal) + " dBm", BORDER_PAD_X, row1Y + 2 * rowStep);
     tft.drawCentreString(
-        "   Press " + String(BTN_ALIAS) + " to act", tftWidth / 2, tftHeight - BORDER_PAD_X - LH * FP, 1
+        "   Press " + String(BTN_ALIAS) + " to go back", tftWidth / 2, tftHeight - BORDER_PAD_X - LH * FP, 1
     );
 
     delay(300);
-    while (!check(SelPress)) {
-        while (!check(SelPress)) { yield(); }
-        returnToMenu = true;
-        break;
-    }
+    // Back to the device menu (not all the way out), so the next device can be picked right away
+    while (!check(SelPress) && !check(EscPress)) { yield(); }
 }
 
-static String bleVendorLabel(const std::string &manufacturerData) {
-    if (manufacturerData.size() < 2) return "";
-    uint16_t id = (uint8_t)manufacturerData[0] | ((uint16_t)(uint8_t)manufacturerData[1] << 8);
+// Short human label for a device that doesn't advertise a name, derived from the manufacturer data.
+// out is "" when there is no manufacturer data at all.
+static void bleHintLabel(const std::string &md, char *out, size_t outLen) {
+    out[0] = '\0';
+    if (md.size() < 2) return;
+    uint16_t id = (uint8_t)md[0] | ((uint16_t)(uint8_t)md[1] << 8);
+
+    const char *label = nullptr;
     switch (id) {
-        case 0x004C: return "Apple";
-        case 0x0006: return "Microsoft";
-        case 0x0075: return "Samsung";
-        case 0x00E0: return "Google";
-        case 0x0087: return "Garmin";
-        case 0x012D: return "Sony";
-        case 0x009E: return "Bose";
-        case 0x0171: return "Amazon";
-        case 0x027D: return "Huawei";
-        case 0x0059: return "Nordic";
-        default: return "";
+        case 0x004C: { // Apple: the first payload byte tells which Continuity message it is
+            label = "Apple";
+            if (md.size() >= 3) {
+                switch ((uint8_t)md[2]) {
+                    case 0x02: label = "iBeacon"; break;
+                    case 0x07: label = "Apple AirPods"; break;
+                    case 0x0C: label = "Apple Handoff"; break;
+                    case 0x0F: label = "Apple Action"; break;
+                    case 0x10: label = "Apple Nearby"; break;
+                    case 0x12: label = "Apple FindMy"; break;
+                    default: break;
+                }
+            }
+            break;
+        }
+        case 0x0006: label = "Microsoft"; break;
+        case 0x0075: label = "Samsung"; break;
+        case 0x00E0: label = "Google"; break;
+        case 0x0087: label = "Garmin"; break;
+        case 0x012D: label = "Sony"; break;
+        case 0x009E: label = "Bose"; break;
+        case 0x0171: label = "Amazon"; break;
+        case 0x027D: label = "Huawei"; break;
+        case 0x0059: label = "Nordic"; break;
+        case 0x038F: label = "Xiaomi"; break;
+        case 0x0157: label = "Huami"; break;
+        case 0x02E5: label = "Espressif"; break;
+        case 0x0499: label = "Ruuvi"; break;
+        case 0x01DA: label = "Logitech"; break;
+        case 0x01AB: label = "Meta"; break;
+        case 0x00C4: label = "LG"; break;
+        case 0x006B: label = "Polar"; break;
+        case 0x0067: label = "GN Jabra"; break;
+        default: break;
     }
+    if (label) strlcpy(out, label, outLen);
+    else snprintf(out, outLen, "Mfr %04X", id);
+}
+
+// One device seen during a scan. Fixed-size and allocation-free, so the scan callback never has to
+// touch the heap and the whole list is one small block that is released as soon as the scan UI closes.
+struct BleSeen {
+    NimBLEAddress addr;
+    char name[24];
+    char hint[20];
+    int8_t rssi;
+
+    explicit BleSeen(const NimBLEAddress &a) : addr(a), rssi(-127) {
+        name[0] = '\0';
+        hint[0] = '\0';
+    }
+};
+
+// Collects every advertisement (and scan response) into a BleSeen list, merging by address so a
+// name that only arrives in the scan response still ends up on the device it belongs to.
+class ScanCollector : public NimBLEScanCallbacks {
+public:
+    std::vector<BleSeen> *list = nullptr;
+    size_t maxItems = 0;
+    volatile uint16_t count = 0;
+    volatile bool active = false;
+
+    void begin(std::vector<BleSeen> *l, size_t maxN) {
+        list = l;
+        maxItems = maxN;
+        count = 0;
+        active = true;
+    }
+    void end() { active = false; }
+
+    void onResult(const NimBLEAdvertisedDevice *dev) override {
+        if (!active || !list || !dev) return;
+
+        const NimBLEAddress a = dev->getAddress();
+        BleSeen *e = nullptr;
+        for (auto &s : *list) {
+            if (s.addr == a) {
+                e = &s;
+                break;
+            }
+        }
+        if (!e) {
+            if (list->size() >= maxItems) return; // capacity was reserved up front: no realloc here
+            list->emplace_back(a);
+            e = &list->back();
+            count = (uint16_t)list->size();
+        }
+
+        int rssi = dev->getRSSI();
+        if (rssi > 0) rssi = 0;
+        if (rssi < -127) rssi = -127;
+        e->rssi = (int8_t)rssi;
+
+        std::string n = dev->getName();
+        if (!n.empty()) strlcpy(e->name, n.c_str(), sizeof(e->name));
+
+        if (e->hint[0] == '\0') bleHintLabel(dev->getManufacturerData(), e->hint, sizeof(e->hint));
+    }
+};
+
+static ScanCollector g_collector;
+
+// Row text in the device list: real name, else "<vendor/type> <last bytes of MAC>", else the MAC.
+static String bleSeenTitle(const BleSeen &d) {
+    if (d.name[0]) return String(d.name);
+    String addr = d.addr.toString().c_str();
+    if (d.hint[0]) return String(d.hint) + " " + addr.substring(addr.length() - 5);
+    return addr;
 }
 
 class AdvertisedDeviceCallbacks : public NimBLEScanCallbacks {};
@@ -109,7 +208,7 @@ static AdvertisedDeviceCallbacks g_scanCallbacks;
 
 static bool is_ble_inited = false;
 
-void stopBLEStack() {
+void stopBLEStack(bool clearAll) {
     if (pBLEScan) {
         pBLEScan->stop();
         pBLEScan->clearResults();
@@ -124,7 +223,7 @@ void stopBLEStack() {
 #endif
             if (BLEDevice::getScan() != nullptr || BLEDevice::getAdvertising() != nullptr ||
                 BLEDevice::getServer() != nullptr || BLEConnected) {
-            BLEDevice::deinit();
+            BLEDevice::deinit(clearAll);
         }
     }
 
@@ -197,11 +296,26 @@ bool ble_scan_setup() {
     return true;
 }
 
+// Action menu for one scanned device. Uses the regular list menu (every row visible at once) instead of
+// the single-item submenu carousel, so "Track signal" and "Info" are both on screen from the start.
+static void bleDeviceMenu(const BleSeen &d) {
+    String title = bleSeenTitle(d);
+    String addr = d.addr.toString().c_str();
+    String name = d.name[0] ? String(d.name) : (d.hint[0] ? String(d.hint) : String("<no name>"));
+    String rssi = String((int)d.rssi);
+
+    std::vector<Option> deviceOptions;
+    deviceOptions.reserve(3);
+    // Greyed-out header row: tells which device this menu is for and its current signal
+    deviceOptions.emplace_back(title + "  " + rssi + "dBm", []() {}, false, nullptr, nullptr, false, false);
+    deviceOptions.emplace_back("Track signal", [name, addr]() { rssiTrackBle(name, addr); });
+    deviceOptions.emplace_back("Info", [name, addr, rssi]() { ble_info(name, addr, rssi); });
+
+    loopOptions(deviceOptions, MENU_TYPE_REGULAR, title.c_str(), 1);
+}
+
 void ble_scan() {
     displayTextLine("Scanning..");
-
-    options = {};
-    options.reserve(MAX_DISPLAY_DEVICES);
 
     bool bleWasActiveBefore = BLEConnected || (BLEDevice::getServer() != nullptr);
 #if !defined(LITE_VERSION)
@@ -209,80 +323,94 @@ void ble_scan() {
         bleWasActiveBefore || BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0;
 #endif
 
+    // Give the radio memory back once we're done, but only if the scan itself brought BLE up.
+    // clearAll=true frees the NimBLE objects too: without it the leftovers fragment the heap and the
+    // next scan fails the contiguous-DMA check ("Low RAM").
+    auto releaseStack = [&]() {
+        if (bleWasActiveBefore) return;
+#if !defined(LITE_VERSION)
+        if (!BLEStateManager::isBLEActive()) stopBLEStack(true);
+#else
+        stopBLEStack(true);
+#endif
+    };
+
+    // ble_scan_setup() already reports its own error (low RAM / no scan object)
     if (!ble_scan_setup() || pBLEScan == nullptr) {
-        displayError("Failed to init BLE scan");
+        releaseStack();
         return;
     }
 
+    // Allocate the result list only now, after the BLE controller got its memory
+    std::vector<BleSeen> seen;
+    seen.reserve(MAX_DISPLAY_DEVICES);
+    g_collector.begin(&seen, MAX_DISPLAY_DEVICES);
+
+    pBLEScan->setScanCallbacks(&g_collector, true); // true: also deliver scan responses (names live there)
+    pBLEScan->setActiveScan(true);
+    pBLEScan->setInterval(SCAN_INT);
+    pBLEScan->setWindow(SCAN_WINDOW);
+    pBLEScan->setDuplicateFilter(false);
     pBLEScan->clearResults();
 
-    try {
-        BLEScanResults foundDevices = pBLEScan->getResults(scanTime * 1000, false);
-        int deviceCount = foundDevices.getCount();
-        int processedCount = 0;
-        int maxToProcess = min(deviceCount, MAX_DISPLAY_DEVICES);
-
-        for (int i = 0; i < maxToProcess && processedCount < MAX_DISPLAY_DEVICES; i++) {
-            const NimBLEAdvertisedDevice *advertisedDevice = foundDevices.getDevice(i);
-            if (!advertisedDevice) continue;
-
-            String bt_title = "";
-            String bt_name;
-            String bt_address;
-            String bt_signal;
-
-            bt_name = advertisedDevice->getName().c_str();
-            bt_address = advertisedDevice->getAddress().toString().c_str();
-            bt_signal = String(advertisedDevice->getRSSI());
-
-            if (bt_name.isEmpty()) {
-                String vendor = bleVendorLabel(advertisedDevice->getManufacturerData());
-                if (vendor.isEmpty()) {
-                    bt_name = "<no name>";
-                } else {
-                    bt_name = vendor;
-                    bt_title = vendor + " " + bt_address.substring(bt_address.length() - 5);
-                }
-            } else bt_title = bt_name;
-            if (bt_title.isEmpty()) bt_title = bt_address;
-
-            if (options.size() < MAX_DISPLAY_DEVICES) {
-                options.emplace_back(bt_title.c_str(), [=]() {
-                    std::vector<Option> deviceOptions = {
-                        {"Track signal", [=]() { rssiTrackBle(bt_name, bt_address); }},
-                        {"Info", [=]() { ble_info(bt_name, bt_address, bt_signal); }},
-                    };
-                    loopOptions(deviceOptions, MENU_TYPE_SUBMENU, bt_title.c_str());
-                });
-                processedCount++;
-            }
-        }
-
-        if (options.size() >= MAX_DISPLAY_DEVICES) { options.emplace_back("... and more devices", nullptr); }
-    } catch (...) {
-        displayError("BLE scan error");
-        pBLEScan->clearResults();
+    if (!pBLEScan->start(scanTime * 1000, false, true)) {
+        g_collector.end();
+        displayError("BLE scan start failed", true);
+        releaseStack();
         return;
     }
 
-    if (pBLEScan) { pBLEScan->stop(); }
+    uint32_t startMs = millis();
+    uint32_t lastShown = 0;
+    uint16_t shownCount = 0xFFFF;
+    while (pBLEScan->isScanning() && millis() - startMs < (uint32_t)scanTime * 1000 + 1500) {
+        if (check(EscPress)) break; // keep whatever was found so far
+        if (millis() - lastShown > 250 && g_collector.count != shownCount) {
+            shownCount = g_collector.count;
+            lastShown = millis();
+            displayTextLine("Scanning.. " + String(shownCount) + " found");
+        }
+        delay(30);
+    }
+    pBLEScan->stop();
+    // NimBLE flushes devices still waiting for a scan response to onResult when the scan ends, so keep
+    // collecting briefly; this also lets any callback that is mid-flight finish before we read the list.
+    delay(150);
+    g_collector.end();
+    delay(30);
+    pBLEScan->clearResults();
 
-    if (!options.empty()) {
-        addOptionToMainMenu();
-        loopOptions(options);
-        options.clear();
-    } else {
+    if (seen.empty()) {
         displayError("No devices found");
         delay(1000);
+        releaseStack();
+        return;
     }
 
-    if (!bleWasActiveBefore) {
-#if !defined(LITE_VERSION)
-        if (!BLEStateManager::isBLEActive()) { stopBLEStack(); }
-#else
-        stopBLEStack();
-#endif
+    // Strongest first: the closest devices are usually the ones you want to track
+    std::sort(seen.begin(), seen.end(), [](const BleSeen &a, const BleSeen &b) { return a.rssi > b.rssi; });
+
+    std::vector<Option> list;
+    list.reserve(seen.size() + 2);
+    for (size_t i = 0; i < seen.size(); i++) {
+        list.emplace_back(bleSeenTitle(seen[i]), [&seen, i]() { bleDeviceMenu(seen[i]); });
     }
+    if (seen.size() >= MAX_DISPLAY_DEVICES) list.emplace_back("... list is full", []() {});
+    list.emplace_back("Main Menu", backToMenu);
+
+    // Stay in the device list after Track / Info so another device can be picked without rescanning
+    returnToMenu = false;
+    int selected = 0;
+    while (true) {
+        int r = loopOptions(list, MENU_TYPE_REGULAR, "", selected);
+        if (r < 0 || returnToMenu) break; // ESC or "Main Menu"
+        selected = r;
+    }
+
+    // Free everything before the stack goes down so the heap ends up as it was before the scan
+    std::vector<Option>().swap(list);
+    std::vector<BleSeen>().swap(seen);
+    releaseStack();
 }
 
 bool initBLEServer() {
