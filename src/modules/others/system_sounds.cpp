@@ -78,6 +78,20 @@ void soundSystemBoot() {
     playNotes(notes, 3, PLAYBACK_BLOCKING);
 }
 
+void soundSystemShutdown() {
+    if (!systemSoundsOn()) return;
+    // Mirror of soundSystemBoot(), same notes played in reverse and a touch slower/softer
+    // so it reads as "powering down" rather than just the boot jingle backwards.
+    static const Note notes[] = {
+        {1047, 60}, // C6
+        {784,  60}, // G5
+        {523,  120} // C5
+    };
+    // Blocking on purpose: the device is about to cut power/sleep, so this must finish
+    // playing before whatever comes next (powerOff()/deep sleep) actually happens.
+    playNotes(notes, 3, PLAYBACK_BLOCKING);
+}
+
 void soundSystemFound() {
     if (!systemSoundsOn()) return;
     static const Note notes[] = {

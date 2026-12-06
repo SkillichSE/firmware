@@ -31,6 +31,10 @@ void soundSystemSuccess();
 // Device power-on jingle, played at boot when no custom boot sound/file is set
 void soundSystemBoot();
 
+// Device power-off jingle - mirror of soundSystemBoot(), played right before the
+// device actually powers down / restarts / deep-sleeps
+void soundSystemShutdown();
+
 // A WiFi AP / BLE device / RF signal / tag was found or is being tracked
 // (used by the RSSI tracker and by scan "hit" events)
 void soundSystemFound();

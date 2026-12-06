@@ -140,9 +140,9 @@ void ConfigMenu::audioMenu() {
              }                                                                            },
             {String("System sounds: ") + (bruceConfig.systemSoundsEnabled ? "ON" : "OFF"),
                                                                 [this]() {
-                 // Toggle buzzer feedback for menu navigation, boot jingle, scan "found" blips, etc.
-                 bruceConfig.setSystemSoundsEnabled(!bruceConfig.systemSoundsEnabled);
-                 if (bruceConfig.systemSoundsEnabled) soundSystemConfirm();
+                 // Toggle buzzer feedback for menu navigation, boot/shutdown jingle, scan "found" blips, etc.
+                 bruceConfig.systemSoundsEnabled = !bruceConfig.systemSoundsEnabled;
+                 bruceConfig.saveFile();
              }                                                                            },
 #if defined(HAS_SPEAKER)
             {"Sound Volume",                                                [this]() { setSoundVolume(); }},
@@ -257,7 +257,10 @@ void ConfigMenu::powerMenu() {
                  drawMainBorder(true);
                  int8_t choice = displayMessage("Power Off Device?", "No", nullptr, "Yes", TFT_RED);
 
-                 if (choice == 1) { powerOff(); }
+                 if (choice == 1) {
+                     soundSystemShutdown();
+                     powerOff();
+                 }
              }                                    },
             {"Back",       []() {}                },
         };
