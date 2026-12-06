@@ -6,6 +6,7 @@
 #include "core/settings.h"
 #include "core/utils.h"
 #include "core/wifi/wifi_common.h"
+#include "modules/others/system_sounds.h"
 #ifdef HAS_RGB_LED
 #include "core/led_control.h"
 #endif
@@ -136,6 +137,12 @@ void ConfigMenu::audioMenu() {
                  // Toggle sound setting
                  bruceConfig.soundEnabled = !bruceConfig.soundEnabled;
                  bruceConfig.saveFile();
+             }                                                                            },
+            {String("System sounds: ") + (bruceConfig.systemSoundsEnabled ? "ON" : "OFF"),
+                                                                [this]() {
+                 // Toggle buzzer feedback for menu navigation, boot jingle, scan "found" blips, etc.
+                 bruceConfig.setSystemSoundsEnabled(!bruceConfig.systemSoundsEnabled);
+                 if (bruceConfig.systemSoundsEnabled) soundSystemConfirm();
              }                                                                            },
 #if defined(HAS_SPEAKER)
             {"Sound Volume",                                                [this]() { setSoundVolume(); }},

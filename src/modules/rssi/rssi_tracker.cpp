@@ -207,7 +207,7 @@ void runTrackerLoop(
 
     RssiFilter filter;
     accReset();
-    bool soundOn = true;
+    bool soundOn = bruceConfig.systemSoundsEnabled != 0;
     uint32_t startMs = millis();
     uint32_t lastUi = 0;
     uint32_t nextClick = 0;

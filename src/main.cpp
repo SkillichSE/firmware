@@ -172,6 +172,7 @@ volatile int tftHeight = TFT_WIDTH;
 #include "core/wifi/wifi_common.h"
 #include "modules/bjs_interpreter/interpreter.h" // for JavaScript interpreter
 #include "modules/others/audio.h"                // for playAudioFile
+#include "modules/others/system_sounds.h"        // for soundSystemBoot
 #include "modules/rf/rf_utils.h"                 // for initCC1101once
 #include <Wire.h>
 
@@ -439,13 +440,14 @@ void startup_sound() {
         playAudioFile(&SD, "/boot.wav");
     } else if (LittleFS.exists("/boot.wav")) {
         playAudioFile(&LittleFS, "/boot.wav");
+    } else {
+        // No custom boot file/theme sound configured: play the default power-on jingle instead.
+        soundSystemBoot();
     }
 #else
     // Bip M5 just because it can. Does not bip if splashscreen is bypassed.
     // _tone() is a no-op while no buzzer pin is configured.
-    _tone(5000, 50);
-    delay(200);
-    _tone(5000, 50);
+    soundSystemBoot();
     /*  2fix: menu infinite loop */
 #endif
 #endif
