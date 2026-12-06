@@ -15,19 +15,10 @@ void soundSystemConfirm();
 // Going back (ESC)
 void soundSystemBack();
 
-// Invalid action
-void soundSystemError();
-
-// Action succeeded
-void soundSystemSuccess();
-
 // Power-on jingle, played when no custom boot sound is set
 void soundSystemBoot();
 
 // Power-off jingle, played before power off / deep sleep
 void soundSystemShutdown();
-
-// Something was found
-void soundSystemFound();
 
 #endif

@@ -45,27 +45,6 @@ void soundSystemBack() {
     playNotes(notes, 2);
 }
 
-void soundSystemError() {
-    if (!systemSoundsOn()) return;
-    static const Note notes[] = {
-        {220, 60},
-        {0,   30},
-        {220, 60}
-    };
-    // Blocking so both buzzes play
-    playNotes(notes, 3, PLAYBACK_BLOCKING);
-}
-
-void soundSystemSuccess() {
-    if (!systemSoundsOn()) return;
-    static const Note notes[] = {
-        {523, 60}, // C5
-        {659, 60}, // E5
-        {784, 90}  // G5
-    };
-    playNotes(notes, 3, PLAYBACK_BLOCKING);
-}
-
 void soundSystemBoot() {
     if (!systemSoundsOn()) return;
     static const Note notes[] = {
@@ -86,13 +65,4 @@ void soundSystemShutdown() {
     };
     // Blocking: must finish before power off / sleep
     playNotes(notes, 3, PLAYBACK_BLOCKING);
-}
-
-void soundSystemFound() {
-    if (!systemSoundsOn()) return;
-    static const Note notes[] = {
-        {1400, 10},
-        {2200, 10}
-    };
-    playNotes(notes, 2);
 }
